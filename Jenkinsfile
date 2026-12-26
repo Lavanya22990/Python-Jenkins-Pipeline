@@ -13,11 +13,25 @@ pipeline {
 
        stage('Setup') {
     steps {
+        echo 'Stopping old Flask application'
+
+        powershell '''
+            $app = Get-NetTCPConnection -LocalPort 5001 -State Listen -ErrorAction SilentlyContinue
+
+            if ($app) {
+                $app.OwningProcess | Sort-Object -Unique | ForEach-Object {
+                    Stop-Process -Id $_ -Force
+                }
+            }
+        '''
+
         echo 'Creating Python virtual environment'
 
         bat '''
             if exist venv rmdir /s /q venv
+
             python -m venv venv
+
             venv\\Scripts\\pip install -r requirements.txt
         '''
     }
