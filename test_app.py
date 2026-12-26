@@ -13,6 +13,6 @@ def test_home_route(tmp_path, monkeypatch):
 
     assert response.status_code == 200
 
-    assert response.data.decode() == "Hello from Jenkins Flask Application!"
+    assert response.data.decode() == "Hello from Updated Jenkins Flask Application!"
 
     assert tmp_path.exists()
