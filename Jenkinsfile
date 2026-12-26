@@ -11,16 +11,17 @@ pipeline {
             }
         }
 
-        stage('Setup') {
-            steps {
-                echo 'Creating Python virtual environment'
+       stage('Setup') {
+    steps {
+        echo 'Creating Python virtual environment'
 
-                bat '''
-                    python -m venv venv
-                    venv\\Scripts\\pip install -r requirements.txt
-                '''
-            }
-        }
+        bat '''
+            if exist venv rmdir /s /q venv
+            python -m venv venv
+            venv\\Scripts\\pip install -r requirements.txt
+        '''
+    }
+}
 
         stage('Test') {
             steps {
