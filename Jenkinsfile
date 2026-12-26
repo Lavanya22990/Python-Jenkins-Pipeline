@@ -31,31 +31,50 @@ pipeline {
             }
         }
 
-        stage('Deploy') {
-            steps {
-                echo 'Starting Flask application...'
+       
+stage('Deploy') {
+    steps {
+        echo 'Starting Flask application...'
 
-                bat '''
-                    taskkill /F /IM flask.exe 2>nul
-                    set DATA_DIR=%WORKSPACE%\\data
-                    set JENKINS_NODE_COOKIE=dontKillMe
-                    start /B venv\\Scripts\\flask.exe --app app run --port 5001
-                '''
+        powershell '''
+            $env:DATA_DIR = "$env:WORKSPACE\\data"
+            $env:JENKINS_NODE_COOKIE = "dontKillMe"
+
+            New-Item -ItemType Directory -Force -Path $env:DATA_DIR
+
+            $old = Get-NetTCPConnection -LocalPort 5001 -State Listen -ErrorAction SilentlyContinue
+
+            if ($old) {
+                $old.OwningProcess | Sort-Object -Unique | ForEach-Object {
+                    Stop-Process -Id $_ -Force
+                }
             }
-        }
 
-        stage('Verify') {
-            steps {
-                echo 'Verifying application...'
+            Start-Process -FilePath "$env:WORKSPACE\\venv\\Scripts\\python.exe" `
+                -ArgumentList "-m flask --app app run --host 127.0.0.1 --port 5001" `
+                -WorkingDirectory "$env:WORKSPACE" `
+                -WindowStyle Hidden
 
-                bat '''
-                    curl http://localhost:5001
-                    echo %BUILD_NUMBER% > version.txt
-                '''
+            Write-Host "Flask application started!"
+        '''
+    }
+}
 
-                archiveArtifacts artifacts: 'app.py,test_app.py,requirements.txt,Jenkinsfile,version.txt'
-            }
-        }
+       
+stage('Verify') {
+    steps {
+        echo 'Checking application...'
+
+        bat '''
+            timeout /t 5 /nobreak
+            curl --fail http://localhost:5001
+            echo %BUILD_NUMBER% > version.txt
+        '''
+
+        archiveArtifacts artifacts: 'app.py,test_app.py,requirements.txt,Jenkinsfile,version.txt'
+    }
+}
+
     }
 
     post {
