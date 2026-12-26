@@ -6,108 +6,56 @@ pipeline {
 
         stage('Checkout') {
             steps {
-                echo 'Checking out project...'
+                echo 'Checking out project from GitHub'
                 checkout scm
             }
         }
 
         stage('Setup') {
             steps {
-                echo 'Installing requirements...'
+                echo 'Creating Python virtual environment'
 
                 bat '''
                     python -m venv venv
                     venv\\Scripts\\pip install -r requirements.txt
-                    venv\\Scripts\\pip install pytest
                 '''
             }
         }
 
         stage('Test') {
             steps {
-                echo 'Running tests...'
+                echo 'Running application tests'
 
                 bat 'venv\\Scripts\\pytest test_app.py -v'
             }
         }
 
-       
+        stage('Deploy') {
+            steps {
+                echo 'Deploying Flask application'
 
-stage('Deploy') {
-    steps {
-        echo 'Starting Flask application...'
+                bat '''
+                    set DATA_DIR=%WORKSPACE%\\data
+                    set JENKINS_NODE_COOKIE=dontKillMe
 
-        powershell '''
-            $env:DATA_DIR = "$env:WORKSPACE\\data"
-
-            New-Item -ItemType Directory -Force -Path $env:DATA_DIR
-
-            $old = Get-NetTCPConnection -LocalPort 5001 -State Listen -ErrorAction SilentlyContinue
-
-            if ($old) {
-                $old.OwningProcess | Sort-Object -Unique | ForEach-Object {
-                    Stop-Process -Id $_ -Force
-                }
+                    start "FlaskApp" /B venv\\Scripts\\python.exe -m flask --app app run --host 127.0.0.1 --port 5001
+                '''
             }
+        }
 
-            $python = "$env:WORKSPACE\\venv\\Scripts\\python.exe"
+        stage('Verify') {
+            steps {
+                echo 'Verifying Flask application'
 
-            $process = Start-Process -FilePath $python `
-                -ArgumentList "-m flask --app app run --host 127.0.0.1 --port 5001" `
-                -WorkingDirectory "$env:WORKSPACE" `
-                -RedirectStandardOutput "$env:WORKSPACE\\flask.log" `
-                -RedirectStandardError "$env:WORKSPACE\\flask-error.log" `
-                -WindowStyle Hidden `
-                -PassThru
+                bat '''
+                    ping 127.0.0.1 -n 6 > nul
+                    curl --fail http://localhost:5001
+                    echo %BUILD_NUMBER% > version.txt
+                '''
 
-            Write-Host "Flask started with PID: $($process.Id)"
-        '''
-    }
-}
-
-       
-
-stage('Verify') {
-    steps {
-        echo 'Verifying Flask application...'
-
-        powershell '''
-            $success = $false
-
-            for ($i = 1; $i -le 10; $i++) {
-
-                try {
-                    $response = Invoke-WebRequest http://localhost:5001 -UseBasicParsing
-
-                    if ($response.StatusCode -eq 200) {
-                        Write-Host "Application response:"
-                        Write-Host $response.Content
-                        $success = $true
-                        break
-                    }
-                }
-                catch {
-                    Write-Host "Waiting for Flask..."
-                }
-
-                Start-Sleep -Seconds 2
+                archiveArtifacts artifacts: 'app.py,test_app.py,requirements.txt,Jenkinsfile,version.txt'
             }
-
-            if (-not $success) {
-                Get-Content "$env:WORKSPACE\\flask-error.log" -ErrorAction SilentlyContinue
-                throw "Flask application verification failed!"
-            }
-
-            Set-Content version.txt $env:BUILD_NUMBER
-
-            Write-Host "Build version: $env:BUILD_NUMBER"
-        '''
-
-        archiveArtifacts artifacts: 'app.py,test_app.py,requirements.txt,Jenkinsfile,version.txt,flask.log'
-    }
-}
-
-
+        }
     }
 
     post {
