@@ -11,17 +11,35 @@ pipeline {
             }
         }
 
-        stage('Setup') {
-            steps {
-                echo 'Installing Python requirements'
+       stage('Setup') {
+    steps {
+        echo 'Stopping previous Flask application'
 
-                bat '''
-                    python -m venv venv
-                    venv\\Scripts\\python.exe -m pip install -r requirements.txt
-                '''
+        powershell '''
+            $app = Get-NetTCPConnection -LocalPort 5001 -State Listen -ErrorAction SilentlyContinue
+
+            if ($app) {
+                $app.OwningProcess | Sort-Object -Unique | ForEach-Object {
+                    Stop-Process -Id $_ -Force
+                }
             }
-        }
 
+            Start-Sleep -Seconds 3
+        '''
+
+        echo 'Setting up Python environment'
+
+        bat '''
+            if not exist venv\\Scripts\\python.exe (
+                python -m venv venv
+                if errorlevel 1 exit /b 1
+            )
+
+            venv\\Scripts\\python.exe -m pip install -r requirements.txt
+            if errorlevel 1 exit /b 1
+        '''
+    }
+}
         stage('Test') {
             steps {
                 echo 'Running tests'
