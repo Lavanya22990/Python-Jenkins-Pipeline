@@ -9,4 +9,4 @@ def home():
 
     os.makedirs(data_dir, exist_ok=True)
 
-    return "Hello from Jenkins Flask Application!"
+    return "Hello from Updated Jenkins Flask Application!"
