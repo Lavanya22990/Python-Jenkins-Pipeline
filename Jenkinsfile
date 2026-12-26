@@ -11,31 +11,23 @@ pipeline {
             }
         }
 
-       stage('Setup') {
+   
+stage('Setup') {
     steps {
-        echo 'Stopping old Flask application'
-
-        powershell '''
-            $app = Get-NetTCPConnection -LocalPort 5001 -State Listen -ErrorAction SilentlyContinue
-
-            if ($app) {
-                $app.OwningProcess | Sort-Object -Unique | ForEach-Object {
-                    Stop-Process -Id $_ -Force
-                }
-            }
-        '''
-
-        echo 'Creating Python virtual environment'
+        echo 'Setting up Python environment'
 
         bat '''
-            if exist venv rmdir /s /q venv
+            if not exist venv\\Scripts\\python.exe (
+                python -m venv venv
+                if errorlevel 1 exit /b 1
+            )
 
-            python -m venv venv
-
-            venv\\Scripts\\pip install -r requirements.txt
+            venv\\Scripts\\python.exe -m pip install -r requirements.txt
+            if errorlevel 1 exit /b 1
         '''
     }
 }
+
 
         stage('Test') {
             steps {
@@ -46,31 +38,47 @@ pipeline {
         }
 
         stage('Deploy') {
-            steps {
-                echo 'Deploying Flask application'
+    steps {
+        echo 'Deploying Flask application'
 
-                bat '''
-                    set DATA_DIR=%WORKSPACE%\\data
-                    set JENKINS_NODE_COOKIE=dontKillMe
+        powershell '''
+            $old = Get-NetTCPConnection -LocalPort 5001 -State Listen -ErrorAction SilentlyContinue
 
-                    start "FlaskApp" /B venv\\Scripts\\python.exe -m flask --app app run --host 127.0.0.1 --port 5001
-                '''
+            if ($old) {
+                $old.OwningProcess | Sort-Object -Unique | ForEach-Object {
+                    Stop-Process -Id $_ -Force
+                }
             }
-        }
+        '''
 
-        stage('Verify') {
-            steps {
-                echo 'Verifying Flask application'
+        bat '''
+            set DATA_DIR=%WORKSPACE%\\data
+            set JENKINS_NODE_COOKIE=dontKillMe
 
-                bat '''
-                    ping 127.0.0.1 -n 6 > nul
-                    curl --fail http://localhost:5001
-                    echo %BUILD_NUMBER% > version.txt
-                '''
+            if not exist data mkdir data
 
-                archiveArtifacts artifacts: 'app.py,test_app.py,requirements.txt,Jenkinsfile,version.txt'
-            }
-        }
+            start "FlaskApp" /B venv\\Scripts\\python.exe -m flask --app app run --host 127.0.0.1 --port 5001
+        '''
+    }
+}
+
+       stage('Verify') {
+    steps {
+        echo 'Verifying Flask application'
+
+        bat '''
+            ping 127.0.0.1 -n 6 > nul
+
+            curl --fail http://localhost:5001
+
+            if errorlevel 1 exit /b 1
+
+            echo %BUILD_NUMBER% > version.txt
+        '''
+
+        archiveArtifacts artifacts: 'app.py,test_app.py,requirements.txt,Jenkinsfile,version.txt'
+    }
+}
     }
 
     post {
